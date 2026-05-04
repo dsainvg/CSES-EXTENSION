@@ -1,0 +1,194 @@
+{
+  "name": "cses-problem-set-viewer-tester",
+  "displayName": "CSES Problem Set Viewer & Tester",
+  "description": "Browse CSES problems, scaffold solutions, download tests, and run local judge checks.",
+  "version": "0.0.2",
+  "publisher": "local",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Other"
+  ],
+  "activationEvents": [
+    "onView:csesProblemView",
+    "onCommand:csesTester.refreshProblems",
+    "onCommand:csesTester.searchProblems",
+    "onCommand:csesTester.clearProblemSearch",
+    "onCommand:csesTester.clearCache",
+    "onCommand:csesTester.selectProblem",
+    "onCommand:csesTester.openProblem",
+    "onCommand:csesTester.testCode"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "csesTester",
+          "title": "CSES Tester",
+          "icon": "resources/cses.svg"
+        }
+      ]
+    },
+    "views": {
+      "csesTester": [
+        {
+          "id": "csesProblemView",
+          "name": "Problem Set"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "csesTester.refreshProblems",
+        "title": "Refresh CSES Problems"
+      },
+      {
+        "command": "csesTester.searchProblems",
+        "title": "Search CSES Problems",
+        "icon": "$(search)"
+      },
+      {
+        "command": "csesTester.clearProblemSearch",
+        "title": "Clear CSES Problem Search",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "csesTester.clearCache",
+        "title": "Clear CSES Problem Cache"
+      },
+      {
+        "command": "csesTester.selectProblem",
+        "title": "Initialize CSES Problem"
+      },
+      {
+        "command": "csesTester.openProblem",
+        "title": "Open CSES Problem"
+      },
+      {
+        "command": "csesTester.testCode",
+        "title": "Test Code"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "csesTester.refreshProblems",
+          "when": "view == csesProblemView",
+          "group": "navigation"
+        },
+        {
+          "command": "csesTester.searchProblems",
+          "when": "view == csesProblemView",
+          "group": "navigation"
+        },
+        {
+          "command": "csesTester.clearProblemSearch",
+          "when": "view == csesProblemView",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "csesTester.openProblem",
+          "when": "view == csesProblemView && viewItem == problemItem",
+          "group": "inline"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "csesTester.testCode",
+          "when": "editorLangId == c || editorLangId == cpp || editorLangId == python || editorLangId == javascript || editorLangId == ocaml",
+          "group": "navigation"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "csesTester.testCode",
+        "key": "ctrl+alt+t",
+        "mac": "cmd+alt+t",
+        "when": "editorTextFocus && (editorLangId == c || editorLangId == cpp || editorLangId == python || editorLangId == javascript || editorLangId == ocaml)"
+      }
+    ],
+    "configuration": {
+      "title": "CSES Tester",
+      "properties": {
+        "csesTester.defaultLanguage": {
+          "type": "string",
+          "enum": [
+            "C",
+            "C++",
+            "Python",
+            "JavaScript",
+            "OCaml"
+          ],
+          "default": "C++",
+          "description": "Default language used when generating starter files."
+        },
+        "csesTester.cppCompiler": {
+          "type": "string",
+          "default": "g++",
+          "description": "C/C++ compiler command."
+        },
+        "csesTester.cppFlags": {
+          "type": "string",
+          "default": "-O2 -Wall -std=c++17",
+          "description": "Flags passed to the C/C++ compiler."
+        },
+        "csesTester.pythonCommand": {
+          "type": "string",
+          "default": "python3",
+          "description": "Python executable command."
+        },
+        "csesTester.nodeCommand": {
+          "type": "string",
+          "default": "node",
+          "description": "Node.js executable command."
+        },
+        "csesTester.ocamlCompiler": {
+          "type": "string",
+          "default": "ocamlopt",
+          "description": "OCaml native compiler command."
+        },
+        "csesTester.sessionCookie": {
+          "type": "string",
+          "default": "",
+          "description": "Optional session cookie or PHPSESSID value for downloading CSES test archives."
+        },
+        "csesTester.testTimeoutMs": {
+          "type": "number",
+          "default": 3000,
+          "minimum": 100,
+          "description": "Per-test timeout in milliseconds."
+        },
+        "csesTester.problemListCacheTtlHours": {
+          "type": "number",
+          "default": 6,
+          "minimum": 0,
+          "description": "How long to cache parsed CSES problem list data.",
+          "markdownDescription": "How long to cache parsed CSES problem list data in hours. [Clear cache now](command:csesTester.clearCache)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "vscode:prepublish": "npm run compile"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.16",
+    "axios": "^1.9.0",
+    "cheerio": "^1.0.0"
+  },
+  "devDependencies": {
+    "@types/adm-zip": "^0.5.7",
+    "@types/node": "^22.10.1",
+    "@types/vscode": "^1.95.0",
+    "typescript": "^5.8.3"
+  }
+}
