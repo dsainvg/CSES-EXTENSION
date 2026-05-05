@@ -32,8 +32,11 @@ class ProgressItem extends vscode.TreeItem {
     const total = summary.results.length;
     const percent = total === 0 ? 0 : Math.round((summary.passed / total) * 100);
     super(`Progress: ${summary.passed}/${total} (${percent}%)`, vscode.TreeItemCollapsibleState.None);
-    this.description = `Failed: ${summary.failed} | Avg: ${summary.averageTimeMs.toFixed(2)} ms`;
-    this.iconPath = new vscode.ThemeIcon(summary.failed === 0 ? "pass-filled" : "warning");
+    this.description = `Failed: ${summary.failed} | Total: ${summary.totalTimeMs.toFixed(2)} ms`;
+    this.iconPath = new vscode.ThemeIcon(
+      summary.failed === 0 ? "pass-filled" : "warning",
+      new vscode.ThemeColor(summary.failed === 0 ? "terminal.ansiGreen" : "terminal.ansiRed")
+    );
   }
 }
 
@@ -45,22 +48,26 @@ class CaseItem extends vscode.TreeItem {
     const hasBothFiles = Boolean(caseFiles.inputPath && caseFiles.outputPath);
     const isFailed = result ? !result.passed : false;
     super(caseFiles.name, isFailed || !hasBothFiles ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.None);
+    this.contextValue = "testCaseItem";
 
     if (!hasBothFiles) {
       this.description = "Incomplete (.in/.out missing)";
-      this.iconPath = new vscode.ThemeIcon("warning");
+      this.iconPath = new vscode.ThemeIcon("warning", new vscode.ThemeColor("terminal.ansiYellow"));
       return;
     }
 
     if (!result) {
       this.description = "Not run";
-      this.iconPath = new vscode.ThemeIcon("circle-large-outline");
+      this.iconPath = new vscode.ThemeIcon("circle-large-outline", new vscode.ThemeColor("descriptionForeground"));
       return;
     }
 
     const status = result.passed ? "PASS" : result.timedOut ? "TIMEOUT" : "FAIL";
     this.description = `${status} | ${result.executionTimeMs.toFixed(2)} ms`;
-    this.iconPath = new vscode.ThemeIcon(result.passed ? "pass" : "error");
+    this.iconPath = new vscode.ThemeIcon(
+      result.passed ? "pass" : "error",
+      new vscode.ThemeColor(result.passed ? "terminal.ansiGreen" : "terminal.ansiRed")
+    );
   }
 }
 
@@ -98,6 +105,16 @@ export class TestResultsProvider implements vscode.TreeDataProvider<TreeNode> {
     };
     this.latestSummary = summary;
     this.changeEmitter.fire();
+  }
+
+  public getFailedCaseNames(): string[] {
+    if (!this.latestSummary || !this.activeContext) {
+      return [];
+    }
+    if (this.latestSummary.problemId !== this.activeContext.problemId) {
+      return [];
+    }
+    return this.latestSummary.results.filter((result) => !result.passed).map((result) => result.name);
   }
 
   public async refreshActive(): Promise<void> {

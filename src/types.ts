@@ -15,6 +15,7 @@ export interface TesterConfig {
   pythonCommand: string;
   nodeCommand: string;
   ocamlCompiler: string;
+  openProblemInBrowserOnSelect: boolean;
   sessionCookie: string;
   testTimeoutMs: number;
   problemListCacheTtlHours: number;
@@ -43,6 +44,7 @@ export interface TestRunSummary {
   results: TestCaseResult[];
   passed: number;
   failed: number;
+  totalTimeMs: number;
   averageTimeMs: number;
 }
 

@@ -26,7 +26,7 @@ export class TestExecutionEngine {
     private readonly outputChannel: vscode.OutputChannel
   ) {}
 
-  public async runForActiveEditor(): Promise<TestRunSummary> {
+  public async runForActiveEditor(options?: { onlyCaseNames?: string[] }): Promise<TestRunSummary> {
     const context = await this.getActiveTestContext();
     const sourceFile = context.sourceFile;
     const ext = path.extname(sourceFile).toLowerCase();
@@ -38,9 +38,16 @@ export class TestExecutionEngine {
     const runtime = await this.prepareRuntime(ext, sourceFile);
 
     try {
-      const testCases = await this.collectTestCases(testsDir);
-      if (testCases.length === 0) {
+      const allTestCases = await this.collectTestCases(testsDir);
+      if (allTestCases.length === 0) {
         throw new Error(`No .in/.out test pairs found in ${testsDir}.`);
+      }
+      const testCases =
+        options?.onlyCaseNames && options.onlyCaseNames.length > 0
+          ? allTestCases.filter((testCase) => options.onlyCaseNames?.includes(testCase.name))
+          : allTestCases;
+      if (testCases.length === 0) {
+        throw new Error("No matching test cases found to run.");
       }
 
       const results: TestCaseResult[] = [];
@@ -97,12 +104,21 @@ export class TestExecutionEngine {
     const context = await this.getActiveTestContext();
     await fs.mkdir(context.testsDirectory, { recursive: true });
     const normalizedBaseName = this.getCustomCaseBaseName(name);
-    const baseName = await this.allocateUniqueCaseName(context.testsDirectory, normalizedBaseName);
+    const baseName =
+      normalizedBaseName.length > 0
+        ? await this.allocateUniqueCaseName(context.testsDirectory, normalizedBaseName)
+        : await this.getNextNumericCaseName(context.testsDirectory);
     const inputPath = path.join(context.testsDirectory, `${baseName}.in`);
     const outputPath = path.join(context.testsDirectory, `${baseName}.out`);
     await fs.writeFile(inputPath, input, "utf8");
     await fs.writeFile(outputPath, expected, "utf8");
     return { caseName: baseName, inputPath, outputPath, testsDirectory: context.testsDirectory };
+  }
+
+  public async getNextAutoCaseNameForActiveEditor(): Promise<string> {
+    const context = await this.getActiveTestContext();
+    await fs.mkdir(context.testsDirectory, { recursive: true });
+    return this.getNextNumericCaseName(context.testsDirectory);
   }
 
   private async ensureTestsDirectory(testsDir: string): Promise<void> {
@@ -270,11 +286,14 @@ export class TestExecutionEngine {
     const total = results.length;
     const passed = results.filter((result) => result.passed).length;
     const failed = total - passed;
+    const totalMs = results.reduce((sum, result) => sum + result.executionTimeMs, 0);
     const avgMs = total > 0 ? results.reduce((sum, result) => sum + result.executionTimeMs, 0) / total : 0;
 
     this.outputChannel.clear();
     this.outputChannel.appendLine(`CSES Tester: ${path.basename(sourceFile)}`);
-    this.outputChannel.appendLine(`Summary: ${passed}/${total} passed, ${failed} failed. Avg time ${avgMs.toFixed(2)} ms`);
+    this.outputChannel.appendLine(
+      `Summary: ${passed}/${total} passed, ${failed} failed. Total ${totalMs.toFixed(2)} ms, Avg ${avgMs.toFixed(2)} ms`
+    );
     this.outputChannel.appendLine("");
 
     for (const result of results) {
@@ -302,6 +321,7 @@ export class TestExecutionEngine {
       results,
       passed,
       failed,
+      totalTimeMs: totalMs,
       averageTimeMs: avgMs
     };
   }
@@ -339,8 +359,7 @@ export class TestExecutionEngine {
   }
 
   private getCustomCaseBaseName(value: string): string {
-    const cleaned = value.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, "").replace(/\s+/g, "_");
-    return cleaned || "custom_case";
+    return value.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, "").replace(/\s+/g, "_");
   }
 
   private async allocateUniqueCaseName(testsDir: string, preferredName: string): Promise<string> {
@@ -353,5 +372,24 @@ export class TestExecutionEngine {
       suffix += 1;
     }
     return `${preferredName}_${suffix}`;
+  }
+
+  private async getNextNumericCaseName(testsDir: string): Promise<string> {
+    const entries = await fs.readdir(testsDir);
+    let maxValue = 0;
+    for (const entry of entries) {
+      if (!entry.endsWith(".in") && !entry.endsWith(".out")) {
+        continue;
+      }
+      const baseName = entry.replace(/\.(in|out)$/i, "");
+      if (!/^\d+$/.test(baseName)) {
+        continue;
+      }
+      const numeric = Number(baseName);
+      if (Number.isFinite(numeric) && numeric > maxValue) {
+        maxValue = numeric;
+      }
+    }
+    return String(maxValue + 1);
   }
 }

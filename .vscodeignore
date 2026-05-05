@@ -1,0 +1,16 @@
+.vscode/**
+.vscode-test/**
+out/**/*.map
+out/**/*.tsbuildinfo
+src/**
+.gitignore
+.yarnrc
+.npmignore
+.github/**
+tsconfig.json
+**/*.map
+*.vsix
+webpack.config.js
+build.js
+old_releases/
+node_modules/**

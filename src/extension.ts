@@ -52,24 +52,61 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     vscode.commands.registerCommand("csesTester.selectProblem", async (problem: CsesProblem) => {
       await withErrorHandling(`Initializing ${problem.name}`, async () => {
-        const initialized = await workspaceManager.initializeProblem(problem, configManager.getConfig());
+        const config = configManager.getConfig();
+        const initialized = await workspaceManager.initializeProblem(problem, config);
         await testResultsProvider.setActiveProblem({
           sourceFile: initialized.sourceFilePath,
           problemId: problem.id,
           testsDirectory: initialized.testsDirectory
         });
+        if (config.openProblemInBrowserOnSelect) {
+          await vscode.env.openExternal(vscode.Uri.parse(problem.taskUrl));
+        }
         await vscode.commands.executeCommand("workbench.view.extension.csesTester");
       });
     }),
     vscode.commands.registerCommand("csesTester.openProblem", async (problem: CsesProblem) => {
       await withErrorHandling(`Opening ${problem.name}`, async () => {
-        await vscode.commands.executeCommand("simpleBrowser.show", problem.taskUrl);
+        await vscode.env.openExternal(vscode.Uri.parse(problem.taskUrl));
       });
     }),
     vscode.commands.registerCommand("csesTester.testCode", async () => {
       await withErrorHandling("Running tests", async () => {
         await vscode.commands.executeCommand("workbench.view.extension.csesTester");
         const summary = await testEngine.runForActiveEditor();
+        await testResultsProvider.setActiveProblem({
+          sourceFile: summary.sourceFile,
+          problemId: summary.problemId,
+          testsDirectory: summary.testsDirectory
+        });
+        testResultsProvider.setSummary(summary);
+      });
+    }),
+    vscode.commands.registerCommand("csesTester.runFailedTests", async () => {
+      await withErrorHandling("Running failed tests", async () => {
+        await vscode.commands.executeCommand("workbench.view.extension.csesTester");
+        const failedCases = testResultsProvider.getFailedCaseNames();
+        if (failedCases.length === 0) {
+          vscode.window.showInformationMessage("No failed tests to rerun.");
+          return;
+        }
+        const summary = await testEngine.runForActiveEditor({ onlyCaseNames: failedCases });
+        await testResultsProvider.setActiveProblem({
+          sourceFile: summary.sourceFile,
+          problemId: summary.problemId,
+          testsDirectory: summary.testsDirectory
+        });
+        testResultsProvider.setSummary(summary);
+      });
+    }),
+    vscode.commands.registerCommand("csesTester.runSingleTestCase", async (item?: { caseFiles?: { name?: string } }) => {
+      await withErrorHandling("Running selected test case", async () => {
+        const caseName = item?.caseFiles?.name;
+        if (!caseName) {
+          throw new Error("No test case selected.");
+        }
+        await vscode.commands.executeCommand("workbench.view.extension.csesTester");
+        const summary = await testEngine.runForActiveEditor({ onlyCaseNames: [caseName] });
         await testResultsProvider.setActiveProblem({
           sourceFile: summary.sourceFile,
           problemId: summary.problemId,

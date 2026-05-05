@@ -75,28 +75,30 @@ export class ProblemWorkspaceManager {
     }
 
     await this.linkFileToProblemId(sourceFilePath, problem.id);
+    const doc = await vscode.workspace.openTextDocument(sourceFilePath);
+    await vscode.window.showTextDocument(doc, { preview: false });
+
     await fs.mkdir(testsDirectory, { recursive: true });
     const hasExistingTests = await this.hasCompleteTestPairs(testsDirectory);
     if (hasExistingTests) {
       this.outputChannel.appendLine(`Using existing tests in: ${testsDirectory}`);
     } else {
       try {
-        const zipBuffer = await this.fetcher.downloadProblemTests(problem.id, config.sessionCookie);
+        const zipBuffers = await this.fetcher.downloadProblemTests(problem.id, config.sessionCookie);
         await fs.rm(testsDirectory, { recursive: true, force: true });
         await fs.mkdir(testsDirectory, { recursive: true });
-        new AdmZip(zipBuffer).extractAllTo(testsDirectory, true);
-        this.outputChannel.appendLine(`Extracted tests to: ${testsDirectory}`);
+        for (const zipBuffer of zipBuffers) {
+          new AdmZip(zipBuffer).extractAllTo(testsDirectory, true);
+        }
+        this.outputChannel.appendLine(`Extracted ${zipBuffers.length} archive(s) to: ${testsDirectory}`);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         this.outputChannel.appendLine(`Test download skipped for ${problem.id}: ${message}`);
         void vscode.window.showWarningMessage(
-          `Starter file created, but tests were not downloaded for ${problem.id}. Set csesTester.sessionCookie and reinitialize if needed.`
+          `Starter file created, but tests were not downloaded for ${problem.id}.`
         );
       }
     }
-
-    const doc = await vscode.workspace.openTextDocument(sourceFilePath);
-    await vscode.window.showTextDocument(doc, { preview: false });
 
     return {
       sourceFilePath,

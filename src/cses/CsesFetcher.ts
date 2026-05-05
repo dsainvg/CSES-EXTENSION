@@ -11,7 +11,7 @@ interface CachedProblems {
 
 const PROBLEM_LIST_URL = "https://cses.fi/problemset/list/";
 const TASK_URL = "https://cses.fi/problemset/task";
-const TEST_URL = "https://cses.fi/problemset/tests";
+const TEST_API_BASE_URL = "https://cses-tests.pages.dev";
 const CACHE_KEY = "csesTester.problemListCache";
 const CACHE_SCHEMA_VERSION = 2;
 
@@ -49,43 +49,56 @@ export class CsesFetcher {
     return problems;
   }
 
-  public async downloadProblemTests(problemId: string, sessionCookie: string): Promise<Buffer> {
-    const headers: Record<string, string> = {};
-    const cookie = sessionCookie.trim();
-    if (cookie) {
-      headers.Cookie = cookie.includes("=") ? cookie : `PHPSESSID=${cookie}`;
-    }
+  public async downloadProblemTests(problemId: string, _sessionCookie: string): Promise<Buffer[]> {
+    const primary = await this.fetchBuffer(`${TEST_API_BASE_URL}/link/${problemId}`);
+    if (primary) {
+      if (this.isZipBuffer(primary)) {
+        return [primary];
+      }
 
-    const candidates = [
-      `${TEST_URL}/${problemId}/`,
-      `${TEST_URL}/${problemId}.zip`,
-      `${TASK_URL}/${problemId}/tests/`,
-      `${TASK_URL}/${problemId}/download/`
-    ];
-
-    for (const url of candidates) {
-      try {
-        const response = await axios.get<ArrayBuffer>(url, {
-          responseType: "arraybuffer",
-          timeout: 20000,
-          headers,
-          validateStatus: () => true
-        });
-        if (response.status >= 400) {
-          continue;
+      const jsonPayload = this.tryParseJson(primary);
+      if (jsonPayload) {
+        const multipartIds = this.parseMultipartIds(jsonPayload);
+        if (multipartIds.length > 0) {
+          const archives: Buffer[] = [];
+          for (const multipartId of multipartIds) {
+            const archive = await this.fetchBuffer(`${TEST_API_BASE_URL}/${multipartId}.zip`);
+            if (!archive || !this.isZipBuffer(archive)) {
+              throw new Error(`Multipart archive ${multipartId}.zip is unavailable.`);
+            }
+            archives.push(archive);
+          }
+          return archives;
         }
-        const buffer = Buffer.from(response.data);
-        if (this.isZipBuffer(buffer)) {
-          return buffer;
-        }
-      } catch {
-        continue;
       }
     }
 
-    throw new Error(
-      `Could not download tests for ${problemId}. Configure csesTester.sessionCookie (PHPSESSID) and retry.`
-    );
+    const checkResponse = await this.fetchJson(`${TEST_API_BASE_URL}/check/${problemId}`);
+    if (checkResponse && typeof checkResponse === "object" && checkResponse !== null) {
+      const links = (checkResponse as { links?: unknown }).links;
+      if (Array.isArray(links) && links.length > 0) {
+        const archives: Buffer[] = [];
+        for (const link of links) {
+          if (typeof link !== "string") {
+            continue;
+          }
+          const archive = await this.fetchBuffer(link);
+          if (archive && this.isZipBuffer(archive)) {
+            archives.push(archive);
+          }
+        }
+        if (archives.length > 0) {
+          return archives;
+        }
+      }
+    }
+
+    const direct = await this.fetchBuffer(`${TEST_API_BASE_URL}/${problemId}.zip`);
+    if (direct && this.isZipBuffer(direct)) {
+      return [direct];
+    }
+
+    throw new Error(`Could not download tests for ${problemId} from ${TEST_API_BASE_URL}.`);
   }
 
   public async clearProblemCache(): Promise<void> {
@@ -148,7 +161,7 @@ export class CsesFetcher {
       name,
       category,
       taskUrl: `${TASK_URL}/${id}`,
-      testUrl: `${TEST_URL}/${id}/`
+      testUrl: `${TEST_API_BASE_URL}/link/${id}`
     };
   }
 
@@ -158,5 +171,79 @@ export class CsesFetcher {
 
   private isZipBuffer(buffer: Buffer): boolean {
     return buffer.length > 4 && buffer[0] === 0x50 && buffer[1] === 0x4b;
+  }
+
+  private async fetchBuffer(url: string): Promise<Buffer | null> {
+    try {
+      const response = await axios.get<ArrayBuffer>(url, {
+        responseType: "arraybuffer",
+        timeout: 20000,
+        validateStatus: () => true
+      });
+      if (response.status >= 400) {
+        return null;
+      }
+      return Buffer.from(response.data);
+    } catch {
+      return null;
+    }
+  }
+
+  private async fetchJson(url: string): Promise<unknown | null> {
+    try {
+      const response = await axios.get<unknown>(url, {
+        timeout: 20000,
+        validateStatus: () => true
+      });
+      if (response.status >= 400) {
+        return null;
+      }
+      return response.data;
+    } catch {
+      return null;
+    }
+  }
+
+  private tryParseJson(buffer: Buffer): unknown | null {
+    try {
+      return JSON.parse(buffer.toString("utf8"));
+    } catch {
+      return null;
+    }
+  }
+
+  private parseMultipartIds(jsonPayload: unknown): string[] {
+    if (Array.isArray(jsonPayload)) {
+      return jsonPayload
+        .map((value) => (typeof value === "string" || typeof value === "number" ? String(value).trim() : ""))
+        .filter((value) => value.length > 0);
+    }
+
+    if (typeof jsonPayload === "object" && jsonPayload !== null) {
+      const files = (jsonPayload as { files?: unknown }).files;
+      if (Array.isArray(files)) {
+        const ids = files
+          .map((value) => (typeof value === "string" || typeof value === "number" ? String(value).trim() : ""))
+          .filter((id) => id.length > 0);
+        if (ids.length > 0) {
+          return ids;
+        }
+      }
+
+      const links = (jsonPayload as { links?: unknown }).links;
+      if (Array.isArray(links)) {
+        return links
+          .map((link) => {
+            if (typeof link !== "string") {
+              return "";
+            }
+            const match = link.match(/\/(\d+)\.zip$/);
+            return match?.[1] ?? "";
+          })
+          .filter((id) => id.length > 0);
+      }
+    }
+
+    return [];
   }
 }

@@ -40,6 +40,7 @@ export class ConfigManager implements vscode.Disposable {
       pythonCommand: config.get<string>("pythonCommand", "python3"),
       nodeCommand: config.get<string>("nodeCommand", "node"),
       ocamlCompiler: config.get<string>("ocamlCompiler", "ocamlopt"),
+      openProblemInBrowserOnSelect: config.get<boolean>("openProblemInBrowserOnSelect", false),
       sessionCookie: config.get<string>("sessionCookie", ""),
       testTimeoutMs: config.get<number>("testTimeoutMs", 3000),
       problemListCacheTtlHours: config.get<number>("problemListCacheTtlHours", 6)

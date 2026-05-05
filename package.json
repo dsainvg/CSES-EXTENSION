@@ -1,16 +1,27 @@
 {
-  "name": "cses-problem-set-viewer-tester",
+  "name": "cses-problemset-tester",
   "displayName": "CSES Problem Set Viewer & Tester",
   "description": "Browse CSES problems, scaffold solutions, download tests, and run local judge checks.",
-  "version": "0.0.9",
-  "publisher": "local",
+  "version": "2.0.3",
+  "publisher": "dsainvg",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dsainvg/CSES-EXTENSION.git"
+  },
   "engines": {
     "vscode": "^1.95.0"
   },
   "categories": [
     "Programming Languages",
     "Other"
+  ],
+  "keywords": [
+    "cses",
+    "competitive programming",
+    "testing",
+    "algorithm",
+    "problem set"
   ],
   "activationEvents": [
     "onView:csesProblemView",
@@ -22,7 +33,9 @@
     "onCommand:csesTester.selectProblem",
     "onCommand:csesTester.openProblem",
     "onCommand:csesTester.testCode",
-    "onCommand:csesTester.addCustomTestCase"
+    "onCommand:csesTester.addCustomTestCase",
+    "onCommand:csesTester.runFailedTests",
+    "onCommand:csesTester.runSingleTestCase"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -86,6 +99,16 @@
         "command": "csesTester.addCustomTestCase",
         "title": "Add Custom Test Case",
         "icon": "$(add)"
+      },
+      {
+        "command": "csesTester.runFailedTests",
+        "title": "Run Failed Tests",
+        "icon": "$(warning)"
+      },
+      {
+        "command": "csesTester.runSingleTestCase",
+        "title": "Run Selected Test Case",
+        "icon": "$(play)"
       }
     ],
     "menus": {
@@ -114,6 +137,11 @@
           "command": "csesTester.addCustomTestCase",
           "when": "view == csesTestingView",
           "group": "navigation"
+        },
+        {
+          "command": "csesTester.runFailedTests",
+          "when": "view == csesTestingView",
+          "group": "navigation"
         }
       ],
       "view/item/context": [
@@ -121,6 +149,11 @@
           "command": "csesTester.openProblem",
           "when": "view == csesProblemView && viewItem == problemItem",
           "group": "navigation"
+        },
+        {
+          "command": "csesTester.runSingleTestCase",
+          "when": "view == csesTestingView && viewItem == testCaseItem",
+          "group": "inline"
         }
       ],
       "editor/title": [
@@ -184,10 +217,15 @@
           "default": "ocamlopt",
           "description": "OCaml native compiler command."
         },
+        "csesTester.openProblemInBrowserOnSelect": {
+          "type": "boolean",
+          "default": false,
+          "description": "Open the CSES problem page in your browser automatically when selecting a problem."
+        },
         "csesTester.sessionCookie": {
           "type": "string",
           "default": "",
-          "description": "Optional session cookie or PHPSESSID value for downloading CSES test archives."
+          "description": "Deprecated legacy option. The extension now downloads tests from cses-tests.pages.dev without authentication."
         },
         "csesTester.testTimeoutMs": {
           "type": "number",
@@ -206,9 +244,16 @@
     }
   },
   "scripts": {
-    "compile": "tsc -p ./",
-    "watch": "tsc -watch -p ./",
-    "vscode:prepublish": "npm run compile"
+    "vscode:prepublish": "npm run esbuild-base -- --minify",
+    "esbuild-base": "esbuild ./src/extension.ts --bundle --outfile=out/extension.js --external:vscode --format=cjs --platform=node",
+    "esbuild": "npm run esbuild-base -- --sourcemap",
+    "esbuild-watch": "npm run esbuild-base -- --sourcemap --watch",
+    "test-compile": "tsc -p ./",
+    "compile": "npm run esbuild",
+    "watch": "npm run esbuild-watch",
+    "package": "vsce package",
+    "publish:vscode": "vsce publish",
+    "publish:ovsx": "ovsx publish"
   },
   "dependencies": {
     "adm-zip": "^0.5.16",
@@ -219,6 +264,9 @@
     "@types/adm-zip": "^0.5.7",
     "@types/node": "^22.10.1",
     "@types/vscode": "^1.95.0",
+    "@vscode/vsce": "^3.9.1",
+    "esbuild": "^0.28.0",
+    "ovsx": "^0.10.11",
     "typescript": "^5.8.3"
   }
 }
