@@ -4,7 +4,7 @@ import * as path from "path";
 import { spawn } from "child_process";
 import * as vscode from "vscode";
 import { ConfigManager } from "../config/ConfigManager";
-import { TestCaseResult } from "../types";
+import { ActiveTestContext, TestCaseResult, TestRunSummary } from "../types";
 
 type RuntimeSpec = {
   command: string;
@@ -21,20 +21,16 @@ type TestProcessResult = {
 
 export class TestExecutionEngine {
   constructor(
+    private readonly context: vscode.ExtensionContext,
     private readonly configManager: ConfigManager,
     private readonly outputChannel: vscode.OutputChannel
   ) {}
 
-  public async runForActiveEditor(): Promise<void> {
-    const editor = vscode.window.activeTextEditor;
-    if (!editor) {
-      throw new Error("Open a source file before running tests.");
-    }
-
-    const sourceFile = editor.document.uri.fsPath;
+  public async runForActiveEditor(): Promise<TestRunSummary> {
+    const context = await this.getActiveTestContext();
+    const sourceFile = context.sourceFile;
     const ext = path.extname(sourceFile).toLowerCase();
-    const problemName = path.basename(sourceFile, ext);
-    const testsDir = path.join(path.dirname(sourceFile), ".cses_tests", problemName);
+    const testsDir = context.testsDirectory;
 
     await this.ensureTestsDirectory(testsDir);
     const config = this.configManager.getConfig();
@@ -67,12 +63,46 @@ export class TestExecutionEngine {
         });
       }
 
-      this.renderResults(results, sourceFile);
+      const summary = this.renderResults(results, sourceFile, context.problemId, testsDir);
+      return summary;
     } finally {
       if (runtime.cleanupPath) {
         await fs.rm(runtime.cleanupPath, { force: true });
       }
     }
+  }
+
+  public async getActiveTestContext(): Promise<ActiveTestContext> {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor) {
+      throw new Error("Open a source file before running tests.");
+    }
+    const sourceFile = editor.document.uri.fsPath;
+    const problemId = this.resolveProblemId(sourceFile, editor.document.getText());
+    if (!problemId) {
+      throw new Error("Could not determine CSES problem ID for this file. Initialize it from the Problem Set view first.");
+    }
+    return {
+      sourceFile,
+      problemId,
+      testsDirectory: path.join(path.dirname(sourceFile), ".tests", problemId)
+    };
+  }
+
+  public async addCustomTestCaseToActiveEditor(
+    name: string,
+    input: string,
+    expected: string
+  ): Promise<{ caseName: string; inputPath: string; outputPath: string; testsDirectory: string }> {
+    const context = await this.getActiveTestContext();
+    await fs.mkdir(context.testsDirectory, { recursive: true });
+    const normalizedBaseName = this.getCustomCaseBaseName(name);
+    const baseName = await this.allocateUniqueCaseName(context.testsDirectory, normalizedBaseName);
+    const inputPath = path.join(context.testsDirectory, `${baseName}.in`);
+    const outputPath = path.join(context.testsDirectory, `${baseName}.out`);
+    await fs.writeFile(inputPath, input, "utf8");
+    await fs.writeFile(outputPath, expected, "utf8");
+    return { caseName: baseName, inputPath, outputPath, testsDirectory: context.testsDirectory };
   }
 
   private async ensureTestsDirectory(testsDir: string): Promise<void> {
@@ -231,7 +261,12 @@ export class TestExecutionEngine {
     });
   }
 
-  private renderResults(results: TestCaseResult[], sourceFile: string): void {
+  private renderResults(
+    results: TestCaseResult[],
+    sourceFile: string,
+    problemId: string,
+    testsDirectory: string
+  ): TestRunSummary {
     const total = results.length;
     const passed = results.filter((result) => result.passed).length;
     const failed = total - passed;
@@ -259,6 +294,16 @@ export class TestExecutionEngine {
     }
 
     this.outputChannel.show(true);
+
+    return {
+      sourceFile,
+      problemId,
+      testsDirectory,
+      results,
+      passed,
+      failed,
+      averageTimeMs: avgMs
+    };
   }
 
   private normalizeOutput(value: string): string {
@@ -276,5 +321,37 @@ export class TestExecutionEngine {
       return [];
     }
     return tokens.map((token) => token.replace(/^['"]|['"]$/g, ""));
+  }
+
+  private resolveProblemId(sourceFile: string, fileContent: string): string | undefined {
+    const map = this.context.workspaceState.get<Record<string, string>>("csesTester.fileToProblemId", {});
+    const mapped = map[this.normalizePath(sourceFile)];
+    if (mapped) {
+      return mapped;
+    }
+
+    const markerMatch = fileContent.match(/CSES ID:\s*(\d+)/i);
+    return markerMatch?.[1];
+  }
+
+  private normalizePath(value: string): string {
+    return process.platform === "win32" ? value.toLowerCase() : value;
+  }
+
+  private getCustomCaseBaseName(value: string): string {
+    const cleaned = value.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, "").replace(/\s+/g, "_");
+    return cleaned || "custom_case";
+  }
+
+  private async allocateUniqueCaseName(testsDir: string, preferredName: string): Promise<string> {
+    const entries = await fs.readdir(testsDir);
+    if (!entries.includes(`${preferredName}.in`) && !entries.includes(`${preferredName}.out`)) {
+      return preferredName;
+    }
+    let suffix = 1;
+    while (entries.includes(`${preferredName}_${suffix}.in`) || entries.includes(`${preferredName}_${suffix}.out`)) {
+      suffix += 1;
+    }
+    return `${preferredName}_${suffix}`;
   }
 }

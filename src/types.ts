@@ -23,7 +23,7 @@ export interface TesterConfig {
 export interface LanguageTemplate {
   extension: string;
   languageId: string;
-  content: (problemName: string) => string;
+  content: (problemName: string, problemId: string) => string;
 }
 
 export interface TestCaseResult {
@@ -34,4 +34,20 @@ export interface TestCaseResult {
   expected: string;
   actual: string;
   stderr: string;
+}
+
+export interface TestRunSummary {
+  sourceFile: string;
+  problemId: string;
+  testsDirectory: string;
+  results: TestCaseResult[];
+  passed: number;
+  failed: number;
+  averageTimeMs: number;
+}
+
+export interface ActiveTestContext {
+  sourceFile: string;
+  problemId: string;
+  testsDirectory: string;
 }

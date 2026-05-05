@@ -2,7 +2,7 @@
   "name": "cses-problem-set-viewer-tester",
   "displayName": "CSES Problem Set Viewer & Tester",
   "description": "Browse CSES problems, scaffold solutions, download tests, and run local judge checks.",
-  "version": "0.0.2",
+  "version": "0.0.9",
   "publisher": "local",
   "license": "MIT",
   "engines": {
@@ -14,13 +14,15 @@
   ],
   "activationEvents": [
     "onView:csesProblemView",
+    "onView:csesTestingView",
     "onCommand:csesTester.refreshProblems",
     "onCommand:csesTester.searchProblems",
     "onCommand:csesTester.clearProblemSearch",
     "onCommand:csesTester.clearCache",
     "onCommand:csesTester.selectProblem",
     "onCommand:csesTester.openProblem",
-    "onCommand:csesTester.testCode"
+    "onCommand:csesTester.testCode",
+    "onCommand:csesTester.addCustomTestCase"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -38,6 +40,10 @@
         {
           "id": "csesProblemView",
           "name": "Problem Set"
+        },
+        {
+          "id": "csesTestingView",
+          "name": "Testing"
         }
       ]
     },
@@ -70,7 +76,16 @@
       },
       {
         "command": "csesTester.testCode",
-        "title": "Test Code"
+        "title": "Test Code",
+        "icon": {
+          "light": "resources/testcode-light.svg",
+          "dark": "resources/testcode-dark.svg"
+        }
+      },
+      {
+        "command": "csesTester.addCustomTestCase",
+        "title": "Add Custom Test Case",
+        "icon": "$(add)"
       }
     ],
     "menus": {
@@ -89,13 +104,23 @@
           "command": "csesTester.clearProblemSearch",
           "when": "view == csesProblemView",
           "group": "navigation"
+        },
+        {
+          "command": "csesTester.testCode",
+          "when": "view == csesTestingView",
+          "group": "navigation"
+        },
+        {
+          "command": "csesTester.addCustomTestCase",
+          "when": "view == csesTestingView",
+          "group": "navigation"
         }
       ],
       "view/item/context": [
         {
           "command": "csesTester.openProblem",
           "when": "view == csesProblemView && viewItem == problemItem",
-          "group": "inline"
+          "group": "navigation"
         }
       ],
       "editor/title": [
@@ -103,6 +128,11 @@
           "command": "csesTester.testCode",
           "when": "editorLangId == c || editorLangId == cpp || editorLangId == python || editorLangId == javascript || editorLangId == ocaml",
           "group": "navigation"
+        },
+        {
+          "command": "csesTester.addCustomTestCase",
+          "when": "editorLangId == c || editorLangId == cpp || editorLangId == python || editorLangId == javascript || editorLangId == ocaml",
+          "group": "navigation@1"
         }
       ]
     },

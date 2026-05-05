@@ -10,38 +10,43 @@ interface InitializedProblemResult {
   testsDirectory: string;
 }
 
+const FILE_TO_PROBLEM_MAP_KEY = "csesTester.fileToProblemId";
+
 const templates: Record<SupportedLanguage, LanguageTemplate> = {
   C: {
     extension: "c",
     languageId: "c",
-    content: (problemName) => `/* ${problemName} */\n#include <stdio.h>\n\nint main(void) {\n    return 0;\n}\n`
+    content: (problemName, problemId) =>
+      `/* ${problemName} */\n/* CSES ID: ${problemId} */\n#include <stdio.h>\n\nint main(void) {\n    return 0;\n}\n`
   },
   "C++": {
     extension: "cpp",
     languageId: "cpp",
-    content: (problemName) =>
-      `// ${problemName}\n#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    return 0;\n}\n`
+    content: (problemName, problemId) =>
+      `// ${problemName}\n// CSES ID: ${problemId}\n#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    return 0;\n}\n`
   },
   Python: {
     extension: "py",
     languageId: "python",
-    content: (problemName) => `# ${problemName}\n\ndef main() -> None:\n    pass\n\n\nif __name__ == "__main__":\n    main()\n`
+    content: (problemName, problemId) =>
+      `# ${problemName}\n# CSES ID: ${problemId}\n\ndef main() -> None:\n    pass\n\n\nif __name__ == "__main__":\n    main()\n`
   },
   JavaScript: {
     extension: "js",
     languageId: "javascript",
-    content: (problemName) =>
-      `// ${problemName}\n"use strict";\n\nconst fs = require("fs");\nconst input = fs.readFileSync(0, "utf8").trim();\nvoid input;\n`
+    content: (problemName, problemId) =>
+      `// ${problemName}\n// CSES ID: ${problemId}\n"use strict";\n\nconst fs = require("fs");\nconst input = fs.readFileSync(0, "utf8").trim();\nvoid input;\n`
   },
   OCaml: {
     extension: "ml",
     languageId: "ocaml",
-    content: (problemName) => `(* ${problemName} *)\nlet () = ()\n`
+    content: (problemName, problemId) => `(* ${problemName} *)\n(* CSES ID: ${problemId} *)\nlet () = ()\n`
   }
 };
 
 export class ProblemWorkspaceManager {
   constructor(
+    private readonly context: vscode.ExtensionContext,
     private readonly fetcher: CsesFetcher,
     private readonly outputChannel: vscode.OutputChannel
   ) {}
@@ -57,23 +62,38 @@ export class ProblemWorkspaceManager {
     const languageTemplate = templates[config.defaultLanguage];
     const sourceFilePath = path.join(workspacePath, `${safeName}.${languageTemplate.extension}`);
     const sourceDir = path.dirname(sourceFilePath);
-    const testsDirectory = path.join(sourceDir, ".cses_tests", safeName);
+    const testsDirectory = path.join(sourceDir, ".tests", problem.id);
 
     await fs.mkdir(sourceDir, { recursive: true });
 
     const sourceExists = await this.pathExists(sourceFilePath);
     if (!sourceExists) {
-      await fs.writeFile(sourceFilePath, languageTemplate.content(problem.name), "utf8");
+      await fs.writeFile(sourceFilePath, languageTemplate.content(problem.name, problem.id), "utf8");
       this.outputChannel.appendLine(`Created starter file: ${sourceFilePath}`);
     } else {
       this.outputChannel.appendLine(`Starter file already exists: ${sourceFilePath}`);
     }
 
-    const zipBuffer = await this.fetcher.downloadProblemTests(problem.id, config.sessionCookie);
-    await fs.rm(testsDirectory, { recursive: true, force: true });
+    await this.linkFileToProblemId(sourceFilePath, problem.id);
     await fs.mkdir(testsDirectory, { recursive: true });
-    new AdmZip(zipBuffer).extractAllTo(testsDirectory, true);
-    this.outputChannel.appendLine(`Extracted tests to: ${testsDirectory}`);
+    const hasExistingTests = await this.hasCompleteTestPairs(testsDirectory);
+    if (hasExistingTests) {
+      this.outputChannel.appendLine(`Using existing tests in: ${testsDirectory}`);
+    } else {
+      try {
+        const zipBuffer = await this.fetcher.downloadProblemTests(problem.id, config.sessionCookie);
+        await fs.rm(testsDirectory, { recursive: true, force: true });
+        await fs.mkdir(testsDirectory, { recursive: true });
+        new AdmZip(zipBuffer).extractAllTo(testsDirectory, true);
+        this.outputChannel.appendLine(`Extracted tests to: ${testsDirectory}`);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.outputChannel.appendLine(`Test download skipped for ${problem.id}: ${message}`);
+        void vscode.window.showWarningMessage(
+          `Starter file created, but tests were not downloaded for ${problem.id}. Set csesTester.sessionCookie and reinitialize if needed.`
+        );
+      }
+    }
 
     const doc = await vscode.workspace.openTextDocument(sourceFilePath);
     await vscode.window.showTextDocument(doc, { preview: false });
@@ -92,6 +112,35 @@ export class ProblemWorkspaceManager {
     try {
       await fs.access(targetPath);
       return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async linkFileToProblemId(sourceFilePath: string, problemId: string): Promise<void> {
+    const map = this.context.workspaceState.get<Record<string, string>>(FILE_TO_PROBLEM_MAP_KEY, {});
+    map[this.normalizePath(sourceFilePath)] = problemId;
+    await this.context.workspaceState.update(FILE_TO_PROBLEM_MAP_KEY, map);
+  }
+
+  private normalizePath(value: string): string {
+    return process.platform === "win32" ? value.toLowerCase() : value;
+  }
+
+  private async hasCompleteTestPairs(testsDirectory: string): Promise<boolean> {
+    try {
+      const entries = await fs.readdir(testsDirectory, { withFileTypes: true });
+      const names = new Set(entries.filter((entry) => entry.isFile()).map((entry) => entry.name));
+      for (const name of names) {
+        if (!name.endsWith(".in")) {
+          continue;
+        }
+        const base = name.slice(0, -3);
+        if (names.has(`${base}.out`)) {
+          return true;
+        }
+      }
+      return false;
     } catch {
       return false;
     }

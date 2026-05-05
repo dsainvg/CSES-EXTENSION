@@ -56,17 +56,36 @@ export class CsesFetcher {
       headers.Cookie = cookie.includes("=") ? cookie : `PHPSESSID=${cookie}`;
     }
 
-    const response = await axios.get<ArrayBuffer>(`${TEST_URL}/${problemId}/`, {
-      responseType: "arraybuffer",
-      timeout: 20000,
-      headers
-    });
+    const candidates = [
+      `${TEST_URL}/${problemId}/`,
+      `${TEST_URL}/${problemId}.zip`,
+      `${TASK_URL}/${problemId}/tests/`,
+      `${TASK_URL}/${problemId}/download/`
+    ];
 
-    if (response.status >= 400) {
-      throw new Error(`Unable to fetch tests for ${problemId} (HTTP ${response.status}).`);
+    for (const url of candidates) {
+      try {
+        const response = await axios.get<ArrayBuffer>(url, {
+          responseType: "arraybuffer",
+          timeout: 20000,
+          headers,
+          validateStatus: () => true
+        });
+        if (response.status >= 400) {
+          continue;
+        }
+        const buffer = Buffer.from(response.data);
+        if (this.isZipBuffer(buffer)) {
+          return buffer;
+        }
+      } catch {
+        continue;
+      }
     }
 
-    return Buffer.from(response.data);
+    throw new Error(
+      `Could not download tests for ${problemId}. Configure csesTester.sessionCookie (PHPSESSID) and retry.`
+    );
   }
 
   public async clearProblemCache(): Promise<void> {
@@ -135,5 +154,9 @@ export class CsesFetcher {
 
   private cleanText(value: string): string {
     return value.replace(/\s+/g, " ").trim();
+  }
+
+  private isZipBuffer(buffer: Buffer): boolean {
+    return buffer.length > 4 && buffer[0] === 0x50 && buffer[1] === 0x4b;
   }
 }
