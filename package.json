@@ -2,7 +2,8 @@
   "name": "cses-problemset-tester",
   "displayName": "CSES Problem Set Viewer & Tester",
   "description": "Browse CSES problems, scaffold solutions, download tests, and run local judge checks.",
-  "version": "2.0.3",
+  "version": "2.0.4",
+  "icon": "resources/cses.png",
   "publisher": "dsainvg",
   "license": "MIT",
   "repository": {
